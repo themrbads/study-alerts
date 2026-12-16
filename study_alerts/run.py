@@ -97,6 +97,15 @@ def main() -> int:
             seen[raw_key(i)] = now
 
     studies = [s for s in (classify.parse(i) for i in new_items) if s]
+    if args.dry_run:      # show what each channel post became, to tune the parser
+        for i in new_items:
+            if i["source"] != "telegram":
+                continue
+            r = i["raw"]
+            first = (r["text"].strip().splitlines() or [""])[0][:70]
+            hosts = sorted({u.split("/")[2] for u in r["urls"] if u.count("/") >= 2})
+            kept = "KEPT" if classify.parse(i) else "skip"
+            print(f"[tg {kept}] {time.strftime('%m-%d %H:%M', time.gmtime(r['date']))} | {first} | {','.join(hosts)}")
     for i in new_items:
         seen[raw_key(i)] = now
     print(f"{len(items)} fetched, {len(new_items)} new, {len(studies)} paid studies with direct links")
