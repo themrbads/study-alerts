@@ -50,7 +50,9 @@ RE_EVERYONE = re.compile(r"\b(each|every|per|all) (participant|person|respondent
 
 ENGLISH_HINTS = {
     "the", "and", "you", "your", "for", "to", "of", "with", "we", "are", "in", "on", "looking",
-    "people", "share", "who", "about", "study", "help", "how", "what", "a", "is",
+    "people", "share", "who", "about", "study", "help", "how", "what", "a", "is", "here", "at",
+    "see", "be", "or", "if", "this", "will", "our", "more", "get", "survey", "paid", "participants",
+    "adults", "wanted", "needed", "research", "focus", "group", "earn",
 }
 
 
