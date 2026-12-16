@@ -102,39 +102,51 @@ def main() -> int:
             state["titles"][s.title_key] = now
         print("First run: marked everything as seen without sending.")
     else:
-        titles: dict[str, int] = state["titles"]
-        sent_count = {c: 0 for c in regions}
-        cap = MAX_PER_REGION_PER_RUN * (5 if args.backfill_hours else 1)
-        batch_titles: set[str] = set()
-        # Oldest first so the chat reads in order.
-        for s in sorted(studies, key=lambda s: s.posted or now):
-            # Same study re-posted or split into cohorts: count it as handled so no backfill picks it up.
-            # A backfill ignores titles recorded by the first run, which sent nothing.
-            if s.title_key in batch_titles or (s.title_key in titles and s.key not in backfill_keys):
-                state["sent"][s.key] = now
-                continue
-            batch_titles.add(s.title_key)
-            titles[s.title_key] = now
-            for chat_id, regs in regions.items():
-                matched = [r for r in regs if classify.fits(s, r)]
-                if not matched or sent_count[chat_id] >= cap * len(regs):
-                    continue
-                text = notify.format_study(s, matched)
-                if args.dry_run:
-                    print(f"\n--- for {','.join(matched)} ---\n{text}")
-                    sent_count[chat_id] += 1
-                elif notify.send(token, chat_id, text):
-                    sent_count[chat_id] += 1
-                    state["sent"][s.key] = now
-        print("sent:", {f"…{c[-4:]}": n for c, n in sent_count.items()})
-
-    if args.dry_run:
+        try:
+            _send_all(args, state, studies, regions, backfill_keys, token, now)
+        finally:
+            if not args.dry_run:      # keep what was sent even if a run dies halfway
+                _prune_and_save(state_path, state, seen, now)
         return 0
+
+    if not args.dry_run:
+        _prune_and_save(state_path, state, seen, now)
+    return 0
+
+
+def _prune_and_save(state_path: Path, state: dict, seen: dict, now: int) -> None:
     state["seen"] = {k: t for k, t in seen.items() if now - t < SEEN_DAYS * 86400}
     state["titles"] = {k: t for k, t in state["titles"].items() if now - t < TITLE_DAYS * 86400}
     state["sent"] = {k: t for k, t in state["sent"].items() if now - t < SEEN_DAYS * 86400}
     save_state(state_path, state)
-    return 0
+
+
+def _send_all(args, state: dict, studies: list, regions: dict, backfill_keys: set, token: str, now: int) -> None:
+    titles: dict[str, int] = state["titles"]
+    sent_count = {c: 0 for c in regions}
+    cap = MAX_PER_REGION_PER_RUN * (5 if args.backfill_hours else 1)
+    batch_titles: set[str] = set()
+    # Oldest first so the chat reads in order.
+    for s in sorted(studies, key=lambda s: s.posted or now):
+        # Same study re-posted or split into cohorts: count it as handled so no backfill picks it up.
+        # A backfill ignores titles recorded by the first run, which sent nothing.
+        if s.title_key in batch_titles or (s.title_key in titles and s.key not in backfill_keys):
+            state["sent"][s.key] = now
+            continue
+        batch_titles.add(s.title_key)
+        titles[s.title_key] = now
+        for chat_id, regs in regions.items():
+            matched = [r for r in regs if classify.fits(s, r)]
+            if not matched or sent_count[chat_id] >= cap * len(regs):
+                continue
+            text = notify.format_study(s, matched)
+            if args.dry_run:
+                print(f"\n--- for {','.join(matched)} ---\n{text}")
+                sent_count[chat_id] += 1
+            elif notify.send(token, chat_id, text):
+                sent_count[chat_id] += 1
+                state["sent"][s.key] = now
+    print("sent:", {f"…{c[-4:]}": n for c, n in sent_count.items()})
 
 
 if __name__ == "__main__":

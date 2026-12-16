@@ -44,22 +44,33 @@ def welcome(regions: list[str]) -> str:
     )
 
 
-def call(token: str, method: str, payload: dict) -> dict:
+def call(token: str, method: str, payload: dict, attempts: int = 3) -> dict:
+    """Telegram Bot API call. Never raises: network errors are retried, then returned as ok=False."""
     req = urllib.request.Request(
         API.format(token=token, method=method),
         data=json.dumps(payload).encode(),
         headers={"Content-Type": "application/json"},
     )
-    try:
-        with urllib.request.urlopen(req, timeout=20) as resp:
-            return json.load(resp)
-    except urllib.error.HTTPError as exc:
-        body = exc.read().decode(errors="replace")
-        if exc.code == 429:
-            retry = json.loads(body).get("parameters", {}).get("retry_after", 5)
-            time.sleep(min(int(retry), 30))
-            return call(token, method, payload)
-        return {"ok": False, "error_code": exc.code, "description": body[:200]}
+    last = ""
+    for attempt in range(attempts):
+        try:
+            with urllib.request.urlopen(req, timeout=20) as resp:
+                return json.load(resp)
+        except urllib.error.HTTPError as exc:
+            body = exc.read().decode(errors="replace")
+            if exc.code == 429:
+                try:
+                    retry = int(json.loads(body).get("parameters", {}).get("retry_after", 5))
+                except ValueError:
+                    retry = 5
+                time.sleep(min(retry, 30))
+                last = "rate limited"
+                continue
+            return {"ok": False, "error_code": exc.code, "description": body[:200]}
+        except (urllib.error.URLError, ConnectionError, TimeoutError, ValueError) as exc:
+            last = str(exc)
+            time.sleep(2 * (attempt + 1))
+    return {"ok": False, "error_code": None, "description": f"gave up after {attempts} tries: {last}"}
 
 
 def format_study(study: Study, regions: list[str]) -> str:
