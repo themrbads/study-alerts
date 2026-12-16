@@ -29,8 +29,11 @@ TITLE_DAYS = 3
 MAX_PER_REGION_PER_RUN = 20
 
 
+PREFIX = {"user_interviews": "ui:", "reddit": "rd:", "telegram": "tg:"}
+
+
 def raw_key(item: dict) -> str:
-    return ("ui:" if item["source"] == "user_interviews" else "rd:") + str(item["raw"]["id"])
+    return PREFIX[item["source"]] + str(item["raw"]["id"])
 
 
 def load_state(path: Path) -> dict | None:
@@ -82,10 +85,21 @@ def main() -> int:
     items = sources.fetch_all(set() if args.backfill_hours else set(seen))
     new_items = [i for i in items if raw_key(i) not in seen]
 
+    # A source never seen before (e.g. a channel just added) starts like a first run: its current
+    # posts are recorded, not sent. A backfill can still send the recent ones.
+    fresh = {p for p in PREFIX.values() if not any(k.startswith(p) for k in seen)}
+    if not bootstrap and not args.dry_run and fresh:
+        skipped = [i for i in new_items if raw_key(i)[:3] in fresh]
+        if skipped:
+            print(f"New source(s) {sorted(fresh)}: recorded {len(skipped)} existing posts without sending")
+        new_items = [i for i in new_items if raw_key(i)[:3] not in fresh]
+        for i in skipped:
+            seen[raw_key(i)] = now
+
     studies = [s for s in (classify.parse(i) for i in new_items) if s]
     for i in new_items:
         seen[raw_key(i)] = now
-    print(f"{len(items)} fetched, {len(new_items)} new, {len(studies)} paid English studies")
+    print(f"{len(items)} fetched, {len(new_items)} new, {len(studies)} paid studies with direct links")
 
     if args.backfill_hours and not bootstrap:
         since = now - int(args.backfill_hours * 3600)

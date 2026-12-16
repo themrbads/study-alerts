@@ -5,7 +5,12 @@ import unittest
 from study_alerts import classify as c
 
 
-def reddit(title, body="", **kw):
+SURVEY = "https://tulane.co1.qualtrics.com/jfe/form/SV_test123"
+
+
+def reddit(title, body=None, **kw):
+    """A Reddit post; by default its body links straight to a Qualtrics survey."""
+    body = f"Take the survey: {SURVEY}" if body is None else body
     raw = {"id": "x1", "title": title, "selftext": body, "subreddit": "paidstudies",
            "permalink": "/r/paidstudies/comments/x1/t/", "is_self": True}
     raw.update(kw)
@@ -92,19 +97,53 @@ class Routing(unittest.TestCase):
 
 
 class Links(unittest.TestCase):
-    def test_survey_link_from_body(self):
+    def test_only_direct_survey_links_kept(self):
         s = reddit("$165 Online Focus Group (US)",
-                   "Sign up here: [form](https://community.opinionsbysync.com/s/purchasing\\_decisions). "
-                   "More at https://syncresearchgroup.com/participate. Also see https://www.reddit.com/r/x")
-        self.assertEqual(s.links, ["https://community.opinionsbysync.com/s/purchasing_decisions",
-                                   "https://syncresearchgroup.com/participate"])
+                   "Sign up here: [form](https://forms.gle/abc\\_def). Panel: https://www.thethoughtpanel.com/r/x "
+                   "Also https://umich.qualtrics.com/jfe/form/SV_abc and https://www.reddit.com/r/x")
+        self.assertEqual(s.links, ["https://forms.gle/abc_def", "https://umich.qualtrics.com/jfe/form/SV_abc"])
+
+    def test_panel_only_post_dropped(self):
+        self.assertIsNone(reddit("Ages 18 to 35 who shop at malls - US Only! $75",
+                                 "Sign up: https://www.thethoughtpanel.com/r/brittany/K6zF21MF"))
+        self.assertIsNone(reddit("Narcolepsy study - US Only! Earn $180",
+                                 "https://share.realpatients.com/narcolepsy/?ref=abc"))
 
     def test_message_puts_link_first(self):
         from study_alerts.notify import format_study
         s = reddit("U.S. adults wanted - $75", "Apply: https://redcap.link/abc")
         text = format_study(s, ["US"])
-        self.assertTrue(text.startswith('<a href="https://redcap.link/abc">'))
+        self.assertTrue(text.startswith('<a href="https://redcap.link/abc">'), text)
         self.assertIn("🇺🇸 US Location", text)
+
+
+def tg(text, urls):
+    return c.from_telegram({"id": "Surveyofficial:1", "channel": "Surveyofficial", "text": text,
+                            "urls": urls, "date": 1765900000})
+
+
+class TelegramPosts(unittest.TestCase):
+    GUIDE = "https://telegra.ph/Survey-guide-01-01"
+    GROUP = "https://t.me/+abcdef"
+
+    def test_channel_survey_post(self):
+        s = tg("NEW SURVEY USA $25\nCLICK HERE\nRead this survey guide before taking any survey/study\n"
+               "Click here to join private group for non raffle, sure paying surveys",
+               ["https://memphis.co1.qualtrics.com/jfe/form/SV_7Ql", self.GUIDE, self.GROUP])
+        self.assertEqual(s.url, "https://memphis.co1.qualtrics.com/jfe/form/SV_7Ql")
+        self.assertEqual(s.pay_text, "$25")
+        self.assertEqual(s.countries, {"US"})
+        self.assertEqual(s.snippet, "")          # only promo lines, so nothing kept
+        self.assertTrue(c.fits(s, "US") and not c.fits(s, "UK"))
+
+    def test_uk_and_canada(self):
+        self.assertEqual(tg("NEW STUDY UK £40", ["https://survey.alchemer.eu/s3/x"]).countries, {"UK"})
+        self.assertEqual(tg("NEW SURVEY CANADA $25", ["https://brock.ca1.qualtrics.com/jfe/form/SV_9"]).countries, {"CA"})
+
+    def test_promo_posts_dropped(self):
+        self.assertIsNone(tg("PROTON VPN 1 MONTH SUBSCRIPTION AVAILABLE $4", [self.GROUP]))
+        self.assertIsNone(tg("NEW SURVEY USA $5 CLICK HERE", [self.GUIDE, self.GROUP]))   # no survey link
+        self.assertIsNone(tg("Happy weekend guys", ["https://x.example.com"]))
 
 
 class Filters(unittest.TestCase):

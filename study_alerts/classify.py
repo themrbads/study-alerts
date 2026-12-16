@@ -96,6 +96,20 @@ def _is_english(text: str) -> bool:
     return hints >= 2 or (hints >= 1 and len(words) < 15)
 
 
+# Hosts that are the survey itself (not a panel sign-up page or a referral link).
+RE_DIRECT_SURVEY = re.compile(
+    r"(qualtrics\.|redcap|alchemer\.|surveygizmo\.|surveymonkey\.|docs\.google\.com/forms|forms\.gle|"
+    r"jotform\.|questionpro\.|limesurvey\.|forms\.office\.com|forms\.cloud\.microsoft|decipherinc\.com|"
+    r"voxco\.com|typeform\.com|smartsurvey\.co\.uk|onlinesurveys\.ac\.uk|sawtoothsoftware|surveyjs|"
+    r"cognitoforms\.com|formstack\.com|surveyplanet\.com|zohopublic\.com/.*/form|pollfish\.com)",
+    re.I,
+)
+# Links in Telegram posts that are never the survey: the channel's own guide, groups and chats.
+RE_NOT_SURVEY = re.compile(r"^https?://([^/]*\.)?(t\.me|telegram\.(me|org)|telegra\.ph|wa\.me|whatsapp\.com|"
+                           r"instagram\.com|facebook\.com|youtube\.com|youtu\.be|x\.com|twitter\.com)\b", re.I)
+RE_SURVEY_POST = re.compile(r"\b(survey|study|studies|focus group|interview|research|questionnaire)\b", re.I)
+RE_PROMO = re.compile(r"\b(vpn|airdrop|subscription|slots?|dm me|whatsapp|private group|testimon\w*|guide)\b", re.I)
+
 RE_URL = re.compile(r"https?://[^\s)\]>\"'*<]+")
 
 
@@ -224,6 +238,10 @@ def from_reddit(raw: dict) -> Study | None:
     sub = raw.get("subreddit") or ""
     outbound = raw.get("url_overridden_by_dest") or (raw.get("url") if not raw.get("is_self") else "")
     in_person = bool(re.search(r"\bin[- ]person\b", text, re.I))
+    # Only posts that link straight to a survey form; panel sign-ups and referral links are dropped.
+    links = [u for u in extract_links(outbound or "", raw.get("selftext") or "", limit=10) if RE_DIRECT_SURVEY.search(u)]
+    if not links:
+        return None
     return Study(
         key=f"rd:{raw['id']}",
         title=title,
@@ -234,7 +252,41 @@ def from_reddit(raw: dict) -> Study | None:
         countries=detect_countries(text),
         snippet=_snippet(_demarkdown(body)),
         posted=int(raw["created_utc"]) if raw.get("created_utc") else None,
-        links=extract_links(outbound or "", raw.get("selftext") or ""),
+        links=links[:3],
+    )
+
+
+def from_telegram(raw: dict) -> Study | None:
+    """Posts like 'NEW SURVEY USA $25 / CLICK HERE' from public survey channels."""
+    text = raw.get("text") or ""
+    head = " ".join(text.strip().splitlines()[:3])
+    if not RE_SURVEY_POST.search(head):
+        return None
+    links = [u for u in raw.get("urls") or [] if u.startswith("http") and not RE_NOT_SURVEY.match(u)]
+    links = list(dict.fromkeys(links))
+    if not links:
+        return None
+    countries = detect_countries(head) - {"GLOBAL"}
+    if not countries:
+        return None                      # these channels always name the country; skip if not
+    pay = pay_from_text(head) or pay_from_text(text)
+    if not pay:
+        return None
+    first = " ".join(text.strip().splitlines()[:1]).strip()
+    # The rest of the post is mostly the channel's own promo; keep only lines about the study.
+    notes = [ln.strip() for ln in text.splitlines()[1:]
+             if ln.strip() and not RE_PROMO.search(ln) and not RE_URL.search(ln)
+             and not re.fullmatch(r"(click here|👇+|⬇️+)", ln.strip(), re.I)]
+    return Study(
+        key=f"tg:{raw['id']}",
+        title=first[:150] or "New survey",
+        url=links[0],
+        pay_text=pay,
+        source=f"@{raw.get('channel')}",
+        countries=countries,
+        snippet=_snippet(" ".join(notes), 160),
+        posted=raw.get("date"),
+        links=links[:3],
     )
 
 
@@ -243,6 +295,8 @@ def parse(item: dict) -> Study | None:
         return from_user_interviews(item["raw"])
     if item["source"] == "reddit":
         return from_reddit(item["raw"])
+    if item["source"] == "telegram":
+        return from_telegram(item["raw"])
     return None
 
 

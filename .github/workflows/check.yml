@@ -35,12 +35,23 @@ jobs:
           key: state-${{ github.run_id }}
           restore-keys: state-
 
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Telethon (reads the survey channels)
+        run: pip install --quiet "telethon>=1.36,<2"
+
       - name: Check and send
-        run: python3 -m study_alerts.run ${{ inputs.dry_run && '--dry-run' || '' }}
+        run: python -m study_alerts.run ${{ inputs.dry_run && '--dry-run' || '' }}
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           SUBSCRIBERS: ${{ secrets.SUBSCRIBERS }}
           BACKFILL_HOURS: ${{ inputs.backfill_hours }}
+          TG_API_ID: ${{ secrets.TG_API_ID }}
+          TG_API_HASH: ${{ secrets.TG_API_HASH }}
+          TG_SESSION: ${{ secrets.TG_SESSION }}
+          TG_CHANNELS: ${{ vars.TG_CHANNELS }}
 
       - name: Save seen-studies state
         if: always()

@@ -76,13 +76,14 @@ def reddit_archive() -> list[dict]:
 
 
 def fetch_all(seen: set[str], max_pages: int = 5) -> list[dict]:
-    """Returns [{'source': name, 'raw': item}]. A failing source is logged and skipped."""
+    """Returns [{'source': name, 'raw': item}]. A failing source is logged and skipped.
+
+    User Interviews is off: its studies are mostly screeners for professionals, not the direct
+    survey links we want. user_interviews() stays here in case it's wanted again.
+    """
+    from . import telegram_source
+
     results: list[dict] = []
-    try:
-        rows = user_interviews(seen, max_pages=max_pages)
-        print(f"[user_interviews] {len(rows)} listings")
-        results.extend({"source": "user_interviews", "raw": r} for r in rows)
-    except (urllib.error.URLError, TimeoutError, ValueError, KeyError) as exc:
-        print(f"[user_interviews] failed: {exc}")
+    results.extend({"source": "telegram", "raw": r} for r in telegram_source.fetch())
     results.extend({"source": "reddit", "raw": r} for r in reddit_archive())
     return results
