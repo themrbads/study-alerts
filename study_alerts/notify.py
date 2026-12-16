@@ -12,34 +12,36 @@ from .classify import Study, eligibility_line
 
 API = "https://api.telegram.org/bot{token}/{method}"
 
-WELCOME = {
-    "US": (
-        "Hi! This bot sends paid research studies for people in the US as soon as they're posted.\n\n"
-        "For a steady flow, also sign up directly on:\n"
-        "• Prolific: https://www.prolific.com/participants\n"
-        "• CloudResearch Connect: https://connect.cloudresearch.com\n"
-        "• ResearchMatch (US health studies): https://www.researchmatch.org\n"
-        "• User Interviews: https://www.userinterviews.com\n"
-        "• Respondent: https://www.respondent.io\n\n"
-        "To actually get paid: use one account, your real details and honest answers. "
-        "Researchers check and won't pay duplicate or made-up entries."
-    ),
-    "UK": (
-        "Hi! This bot sends paid research studies open to people in the UK as soon as they're posted.\n\n"
-        "Prolific is the best one for the UK, sign up there too: https://www.prolific.com/participants\n"
-        "Also: User Interviews https://www.userinterviews.com and Respondent https://www.respondent.io\n\n"
-        "To actually get paid: use one account, your real details and honest answers. "
-        "Researchers check and won't pay duplicate or made-up entries."
-    ),
-    "CA": (
-        "Hi! This bot sends paid research studies open to people in Canada as soon as they're posted.\n\n"
-        "Also sign up directly on Prolific https://www.prolific.com/participants, "
-        "CloudResearch Connect https://connect.cloudresearch.com, User Interviews https://www.userinterviews.com "
-        "and Respondent https://www.respondent.io\n\n"
-        "To actually get paid: use one account, your real details and honest answers. "
-        "Researchers check and won't pay duplicate or made-up entries."
-    ),
+FLAGS = {"US": "🇺🇸 US", "UK": "🇬🇧 UK", "CA": "🇨🇦 Canada"}
+
+SIGNUPS = {
+    "US": ["Prolific https://www.prolific.com/participants",
+           "CloudResearch Connect https://connect.cloudresearch.com",
+           "ResearchMatch (US health studies) https://www.researchmatch.org"],
+    "UK": ["Prolific https://www.prolific.com/participants"],
+    "CA": ["Prolific https://www.prolific.com/participants",
+           "CloudResearch Connect https://connect.cloudresearch.com"],
 }
+ALWAYS = ["User Interviews https://www.userinterviews.com", "Respondent https://www.respondent.io"]
+
+
+def welcome(regions: list[str]) -> str:
+    countries = [r.split(":")[0] for r in regions]
+    names = " / ".join(FLAGS.get(c, c) for c in countries)
+    links: list[str] = []
+    for c in countries:
+        links += [x for x in SIGNUPS.get(c, []) if x not in links]
+    links += ALWAYS
+    tag_note = (
+        "\n\nEach study starts with the country it's for, so you can forward it to the right person."
+        if len(countries) > 1 else ""
+    )
+    return (
+        f"Hi! This bot sends paid research studies for {names} as soon as they're posted.{tag_note}\n\n"
+        "For a steady flow, also sign up directly on:\n" + "\n".join(f"• {x}" for x in links) +
+        "\n\nTo actually get paid: one account per person, real details and honest answers. "
+        "Researchers check and won't pay duplicate or made-up entries."
+    )
 
 
 def call(token: str, method: str, payload: dict) -> dict:
@@ -60,10 +62,13 @@ def call(token: str, method: str, payload: dict) -> dict:
         return {"ok": False, "error_code": exc.code, "description": body[:200]}
 
 
-def format_study(study: Study, region: str) -> str:
+def format_study(study: Study, regions: list[str]) -> str:
+    """regions: the subscriber's regions this study fits, e.g. ["US", "CA"]."""
     e = html.escape
     head = " · ".join(x for x in (e(study.pay_text), e(study.kind), e(study.duration)) if x)
-    lines = [f"💵 <b>{head}</b>", f"<b>{e(study.title)}</b>", e(eligibility_line(study, region))]
+    who = ", ".join(FLAGS.get(r.split(":")[0], r) for r in regions)
+    lines = [f"For: <b>{e(who)}</b>", f"💵 <b>{head}</b>", f"<b>{e(study.title)}</b>",
+             e(eligibility_line(study))]
     if study.snippet:
         lines.append(f"<i>{e(study.snippet)}</i>")
     if study.deadline:

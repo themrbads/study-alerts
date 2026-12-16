@@ -224,7 +224,7 @@ def fits(study: Study, region: str) -> bool:
     return False
 
 
-def eligibility_line(study: Study, region: str) -> str:
+def eligibility_line(study: Study) -> str:
     if study.in_person:
         return f"In person: {study.location}"
     if not study.stated:

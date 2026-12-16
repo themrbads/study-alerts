@@ -1,7 +1,8 @@
 # study-alerts
 
-A Telegram bot that sends paid research studies to a few people as soon as they're posted. Each
-person only gets studies open to the country they live in (US, UK or Canada).
+A Telegram bot that sends paid research studies as soon as they're posted, for people in the US,
+the UK and Canada. One Telegram account can get all three countries: each message starts with the
+country it's for (e.g. "For: 🇬🇧 UK"), so it can be forwarded to the right person.
 
 It runs on GitHub Actions every 10 minutes, so nothing needs to stay on. Each run:
 
@@ -21,8 +22,10 @@ To add a source, write a fetcher in `study_alerts/sources.py` and a parser in `s
 
 ## Routing
 
-- The study names the person's country, or says worldwide or international: sent.
-- The study names no country: sent to US subscribers only, since these sources are mostly US.
+Each subscriber has one or more regions: `US`, `UK`, `CA`, comma-separated (e.g. `US,UK,CA`).
+
+- The study names one of the subscriber's countries, or says worldwide or international: sent, tagged with those countries.
+- The study names no country: tagged US only, since these sources are mostly US.
 - The study names only other countries (Singapore, Australia, and so on): not sent.
 - An in-person User Interviews study is sent only to a subscriber whose region includes the matching state or province, e.g. `US:TX` or `CA:ON`.
 - In-person Reddit posts are labeled "In person, check the location".
@@ -35,7 +38,7 @@ To add a source, write a fetcher in `study_alerts/sources.py` and a parser in `s
 4. Save the two secrets. Each command prompts for the value, so paste it there:
    ```
    gh secret set TELEGRAM_BOT_TOKEN
-   gh secret set SUBSCRIBERS      # e.g. {"111": "US", "222": "UK", "333": "CA"}
+   gh secret set SUBSCRIBERS      # e.g. {"111": "US,UK,CA"}, or one country each: {"111": "US", "222": "UK"}
    ```
 5. Run it once by hand: `gh workflow run check.yml`.
    - The first run only records what's already posted, so nobody gets a flood of old studies.
@@ -47,12 +50,12 @@ To add someone later, have them press Start, rerun step 3, and update `SUBSCRIBE
 
 ```
 python3 -m unittest -v tests.test_classify
-python3 -m study_alerts.run --dry-run     # prints what US/UK/CA would get, sends nothing
+python3 -m study_alerts.run --dry-run     # prints what a US,UK,CA subscriber would get, sends nothing
 ```
 
 ## Limits
 
 - GitHub delays scheduled runs when it's busy, so a check may run 10 to 30 minutes apart instead of every 10.
-- Each person gets at most 20 studies per run.
+- Each subscriber gets at most 20 studies per region per run.
 - The same title within 3 days is sent once (User Interviews often posts one study as many cohorts).
 - The bot only finds and forwards links. To get paid: one account per person, real details, honest answers.

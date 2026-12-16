@@ -29,8 +29,9 @@ def main() -> None:
         return
     for cid, who in people.items():
         print(f"{cid}  {who}")
-    example = {cid: "US" for cid in people}
-    print("\nSet each value to US, UK or CA (or US:TX for a state), then save it with:")
+    example = {cid: "US,UK,CA" for cid in people}
+    print("\nEach value lists the countries that person gets: any of US, UK, CA, comma-separated")
+    print("(US:TX adds in-person studies in Texas). Save it with:")
     print("  gh secret set SUBSCRIBERS")
     print("and paste:\n" + json.dumps(example))
 

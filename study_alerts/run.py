@@ -2,11 +2,12 @@
 
 Env:
   TELEGRAM_BOT_TOKEN  bot token from @BotFather
-  SUBSCRIBERS         JSON {"<chat_id>": "US" | "US:TX" | "UK" | "CA", ...}
+  SUBSCRIBERS         JSON {"<chat_id>": "US,UK,CA", ...}. Each value is one or more of
+                      US, UK, CA (comma-separated); US:TX or CA:ON adds in-person studies there.
   STATE_PATH          default state/state.json
 
   python3 -m study_alerts.run             normal run (used by GitHub Actions)
-  python3 -m study_alerts.run --dry-run   print what would be sent to US/UK/CA, send nothing, save nothing
+  python3 -m study_alerts.run --dry-run   print what a US,UK,CA subscriber would get; sends and saves nothing
 """
 
 from __future__ import annotations
@@ -22,7 +23,7 @@ from . import classify, notify, sources
 
 SEEN_DAYS = 30
 TITLE_DAYS = 3
-MAX_PER_PERSON_PER_RUN = 20
+MAX_PER_REGION_PER_RUN = 20
 
 
 def raw_key(item: dict) -> str:
@@ -54,7 +55,7 @@ def main() -> int:
     state = state or {"seen": {}, "titles": {}, "welcomed": []}
 
     if args.dry_run:
-        token, subscribers = "", {"dry-US": "US", "dry-UK": "UK", "dry-CA": "CA"}
+        token, subscribers = "", {"dry": "US,UK,CA"}
     else:
         token = os.environ.get("TELEGRAM_BOT_TOKEN") or ""
         subscribers = json.loads(os.environ.get("SUBSCRIBERS") or "{}")
@@ -62,12 +63,13 @@ def main() -> int:
             print("TELEGRAM_BOT_TOKEN or SUBSCRIBERS not set yet, nothing to do.")
             return 0
 
+    regions = {c: [r.strip().upper() for r in v.split(",") if r.strip()] for c, v in subscribers.items()}
+
     # One-time welcome per person.
-    for chat_id, region in subscribers.items():
+    for chat_id, regs in regions.items():
         if args.dry_run or chat_id in state["welcomed"]:
             continue
-        text = notify.WELCOME.get(region.split(":")[0].upper())
-        if text and notify.send(token, chat_id, text):
+        if notify.send(token, chat_id, notify.welcome(regs)):
             state["welcomed"].append(chat_id)
 
     seen: dict[str, int] = state["seen"]
@@ -85,22 +87,23 @@ def main() -> int:
         print("First run: marked everything as seen without sending.")
     else:
         titles: dict[str, int] = state["titles"]
-        sent_count = {c: 0 for c in subscribers}
+        sent_count = {c: 0 for c in regions}
         # Oldest first so the chat reads in order. UI ids and reddit keys both sort fine within a source.
         for s in reversed(studies):
             if s.title_key in titles:      # same study re-posted or split into cohorts
                 continue
             titles[s.title_key] = now
-            for chat_id, region in subscribers.items():
-                if not classify.fits(s, region) or sent_count[chat_id] >= MAX_PER_PERSON_PER_RUN:
+            for chat_id, regs in regions.items():
+                matched = [r for r in regs if classify.fits(s, r)]
+                if not matched or sent_count[chat_id] >= MAX_PER_REGION_PER_RUN * len(regs):
                     continue
-                text = notify.format_study(s, region)
+                text = notify.format_study(s, matched)
                 if args.dry_run:
-                    print(f"\n--- to {region} ---\n{text}")
+                    print(f"\n--- for {','.join(matched)} ---\n{text}")
                     sent_count[chat_id] += 1
                 elif notify.send(token, chat_id, text):
                     sent_count[chat_id] += 1
-        print("sent:", {subscribers[c]: n for c, n in sent_count.items()})
+        print("sent:", {f"…{c[-4:]}": n for c, n in sent_count.items()})
 
     if args.dry_run:
         return 0
