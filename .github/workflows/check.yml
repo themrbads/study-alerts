@@ -4,6 +4,11 @@ on:
   schedule:
     - cron: "*/10 * * * *"
   workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Print what would be sent, send nothing"
+        type: boolean
+        default: false
 
 concurrency:
   group: check-studies
@@ -27,7 +32,7 @@ jobs:
           restore-keys: state-
 
       - name: Check and send
-        run: python3 -m study_alerts.run
+        run: python3 -m study_alerts.run ${{ inputs.dry_run && '--dry-run' || '' }}
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           SUBSCRIBERS: ${{ secrets.SUBSCRIBERS }}
