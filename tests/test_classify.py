@@ -144,6 +144,8 @@ class TelegramPosts(unittest.TestCase):
         self.assertIsNone(tg("PROTON VPN 1 MONTH SUBSCRIPTION AVAILABLE $4", [self.GROUP]))
         self.assertIsNone(tg("NEW SURVEY USA $5 CLICK HERE", [self.GUIDE, self.GROUP]))   # no survey link
         self.assertIsNone(tg("Happy weekend guys", ["https://x.example.com"]))
+        self.assertIsNone(tg("NEW SURVEY USA $50", ["https://eagleloans.netlify.app/apply", self.GROUP]))
+        self.assertIsNone(tg("#AD NEW SURVEY USA $20", ["https://giftcardshop.app/x"]))
 
 
 class Filters(unittest.TestCase):

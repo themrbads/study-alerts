@@ -107,6 +107,8 @@ RE_DIRECT_SURVEY = re.compile(
 # Links in Telegram posts that are never the survey: the channel's own guide, groups and chats.
 RE_NOT_SURVEY = re.compile(r"^https?://([^/]*\.)?(t\.me|telegram\.(me|org)|telegra\.ph|wa\.me|whatsapp\.com|"
                            r"instagram\.com|facebook\.com|youtube\.com|youtu\.be|x\.com|twitter\.com)\b", re.I)
+# Ads dressed up as surveys (loans, gift-card shops, crypto, betting).
+RE_JUNK_HOST = re.compile(r"loan|giftcard|airdrop|crypto|casino|\bbet|forex|invest", re.I)
 RE_SURVEY_POST = re.compile(r"\b(survey|study|studies|focus group|interview|research|questionnaire)\b", re.I)
 RE_PROMO = re.compile(r"\b(vpn|airdrop|subscription|slots?|dm me|whatsapp|private group|testimon\w*|guide)\b", re.I)
 
@@ -262,7 +264,8 @@ def from_telegram(raw: dict) -> Study | None:
     head = " ".join(text.strip().splitlines()[:3])
     if not RE_SURVEY_POST.search(head):
         return None
-    links = [u for u in raw.get("urls") or [] if u.startswith("http") and not RE_NOT_SURVEY.match(u)]
+    links = [u for u in raw.get("urls") or [] if u.startswith("http") and not RE_NOT_SURVEY.match(u)
+             and not RE_JUNK_HOST.search(u.split("/")[2] if u.count("/") >= 2 else u)]
     links = list(dict.fromkeys(links))
     if not links:
         return None
