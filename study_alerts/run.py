@@ -8,6 +8,9 @@ Env:
 
   python3 -m study_alerts.run             normal run (used by GitHub Actions)
   python3 -m study_alerts.run --dry-run   print what a US,UK,CA subscriber would get; sends and saves nothing
+  python3 -m study_alerts.run --backfill-hours 24
+                                          also send studies posted in the last 24h that were never sent
+                                          (or set BACKFILL_HOURS; the workflow's manual trigger has it)
 """
 
 from __future__ import annotations
@@ -46,6 +49,7 @@ def save_state(path: Path, state: dict) -> None:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--backfill-hours", type=float, default=float(os.environ.get("BACKFILL_HOURS") or 0))
     args = ap.parse_args()
 
     now = int(time.time())
@@ -53,6 +57,7 @@ def main() -> int:
     state = None if args.dry_run else load_state(state_path)
     bootstrap = state is None and not args.dry_run
     state = state or {"seen": {}, "titles": {}, "welcomed": []}
+    state.setdefault("sent", {})
 
     if args.dry_run:
         token, subscribers = "", {"dry": "US,UK,CA"}
@@ -73,13 +78,24 @@ def main() -> int:
             state["welcomed"].append(chat_id)
 
     seen: dict[str, int] = state["seen"]
-    items = sources.fetch_all(set(seen))
+    # A backfill needs the already-seen listings too, so it reads all pages.
+    items = sources.fetch_all(set() if args.backfill_hours else set(seen))
     new_items = [i for i in items if raw_key(i) not in seen]
 
     studies = [s for s in (classify.parse(i) for i in new_items) if s]
     for i in new_items:
         seen[raw_key(i)] = now
     print(f"{len(items)} fetched, {len(new_items)} new, {len(studies)} paid English studies")
+
+    if args.backfill_hours and not bootstrap:
+        since = now - int(args.backfill_hours * 3600)
+        old = [s for s in (classify.parse(i) for i in items if raw_key(i) in seen) if s]
+        old = [s for s in old if s.posted and s.posted >= since and s.key not in state["sent"]]
+        print(f"Backfill: {len(old)} studies from the last {args.backfill_hours:g}h not sent yet")
+        backfill_keys = {s.key for s in old}
+        studies = old + studies
+    else:
+        backfill_keys = set()
 
     if bootstrap:
         for s in studies:
@@ -88,14 +104,20 @@ def main() -> int:
     else:
         titles: dict[str, int] = state["titles"]
         sent_count = {c: 0 for c in regions}
-        # Oldest first so the chat reads in order. UI ids and reddit keys both sort fine within a source.
-        for s in reversed(studies):
-            if s.title_key in titles:      # same study re-posted or split into cohorts
+        cap = MAX_PER_REGION_PER_RUN * (5 if args.backfill_hours else 1)
+        batch_titles: set[str] = set()
+        # Oldest first so the chat reads in order.
+        for s in sorted(studies, key=lambda s: s.posted or now):
+            # Same study re-posted or split into cohorts: count it as handled so no backfill picks it up.
+            # A backfill ignores titles recorded by the first run, which sent nothing.
+            if s.title_key in batch_titles or (s.title_key in titles and s.key not in backfill_keys):
+                state["sent"][s.key] = now
                 continue
+            batch_titles.add(s.title_key)
             titles[s.title_key] = now
             for chat_id, regs in regions.items():
                 matched = [r for r in regs if classify.fits(s, r)]
-                if not matched or sent_count[chat_id] >= MAX_PER_REGION_PER_RUN * len(regs):
+                if not matched or sent_count[chat_id] >= cap * len(regs):
                     continue
                 text = notify.format_study(s, matched)
                 if args.dry_run:
@@ -103,12 +125,14 @@ def main() -> int:
                     sent_count[chat_id] += 1
                 elif notify.send(token, chat_id, text):
                     sent_count[chat_id] += 1
+                    state["sent"][s.key] = now
         print("sent:", {f"…{c[-4:]}": n for c, n in sent_count.items()})
 
     if args.dry_run:
         return 0
     state["seen"] = {k: t for k, t in seen.items() if now - t < SEEN_DAYS * 86400}
     state["titles"] = {k: t for k, t in state["titles"].items() if now - t < TITLE_DAYS * 86400}
+    state["sent"] = {k: t for k, t in state["sent"].items() if now - t < SEEN_DAYS * 86400}
     save_state(state_path, state)
     return 0
 

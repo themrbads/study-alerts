@@ -122,5 +122,23 @@ class Filters(unittest.TestCase):
         self.assertEqual(ui("Share your shopping habits with us", pay=155.0).pay_text, "$155")
 
 
+
+class Sending(unittest.TestCase):
+    def test_send_path(self):
+        from study_alerts import notify
+        calls = []
+        orig_call, orig_sleep = notify.call, notify.time.sleep
+        notify.call = lambda token, method, payload: calls.append((method, payload)) or {"ok": True}
+        notify.time.sleep = lambda s: None
+        try:
+            s = reddit("U.S. adults wanted - $75", "Apply: https://redcap.link/abc")
+            self.assertTrue(notify.send("t", "1", notify.format_study(s, ["US"])))
+            self.assertTrue(notify.send("t", "1", notify.welcome(["US", "UK", "CA"])))
+        finally:
+            notify.call, notify.time.sleep = orig_call, orig_sleep
+        self.assertEqual([m for m, _ in calls], ["sendMessage", "sendMessage"])
+        self.assertEqual(calls[0][1]["parse_mode"], "HTML")
+
+
 if __name__ == "__main__":
     unittest.main()

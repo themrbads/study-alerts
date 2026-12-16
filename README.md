@@ -62,6 +62,9 @@ Full post on r/paidstudies
    - The first run only records what's already posted, so nobody gets a flood of old studies.
    - It also sends each person a short welcome with sign-up links (Prolific, CloudResearch Connect, ResearchMatch and others).
 
+To send studies that were already posted (the first run skips them), run a catch-up:
+`gh workflow run check.yml -f backfill_hours=24`. It never re-sends a study that was already sent.
+
 To add someone later, have them press Start, rerun step 3, and update `SUBSCRIBERS`.
 
 ## Local checks

@@ -9,6 +9,7 @@ from __future__ import annotations
 import html
 import re
 from dataclasses import dataclass, field
+from datetime import datetime
 
 MIN_PAY_USD = 5.0
 
@@ -70,6 +71,7 @@ class Study:
     deadline: str | None = None
     snippet: str = ""
     links: list[str] = field(default_factory=list)   # direct survey / apply links, best first
+    posted: int | None = None    # unix time the study was posted
 
     @property
     def stated(self) -> bool:
@@ -108,6 +110,22 @@ def extract_links(*texts: str, limit: int = 3) -> list[str]:
                 continue
             out.append(url)
     return out[:limit]
+
+
+def _demarkdown(text: str) -> str:
+    """Reddit markdown to plain text: [label](url) -> label, drop ** / __ and escapes."""
+    text = re.sub(r"\[([^\]]*)\]\((https?://[^)]+)\)",
+                  lambda m: m.group(1) if m.group(1) and m.group(1) != m.group(2) else "", text)
+    text = re.sub(r"\*\*|__|\\(?=[_*\[\]()#>-])", "", text)
+    text = re.sub(r"(^|\s)[*•-]\s+", r"\1", text)
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def _iso_to_unix(value: str | None) -> int | None:
+    try:
+        return int(datetime.fromisoformat(value).timestamp()) if value else None
+    except ValueError:
+        return None
 
 
 def _snippet(text: str, n: int = 220) -> str:
@@ -186,6 +204,7 @@ def from_user_interviews(raw: dict) -> Study | None:
         countries=detect_countries(f"{title} {desc}"),
         deadline=a.get("applicationDeadlineAt"),
         snippet=_snippet(desc),
+        posted=_iso_to_unix(raw.get("_posted_at")),
     )
 
 
@@ -213,7 +232,8 @@ def from_reddit(raw: dict) -> Study | None:
         source=f"r/{sub}",
         kind="In person, check the location" if in_person else "",
         countries=detect_countries(text),
-        snippet=_snippet(body),
+        snippet=_snippet(_demarkdown(body)),
+        posted=int(raw["created_utc"]) if raw.get("created_utc") else None,
         links=extract_links(outbound or "", raw.get("selftext") or ""),
     )
 

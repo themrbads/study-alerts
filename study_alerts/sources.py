@@ -35,6 +35,9 @@ def user_interviews(seen: set[str], max_pages: int) -> list[dict]:
     for page in range(1, max_pages + 1):
         data = _get_json(f"{UI_API}?page%5Bnumber%5D={page}")
         rows = data.get("data") or []
+        # meta.structuredData lists the same studies in the same order, with their posting time.
+        for r, sd in zip(rows, (data.get("meta") or {}).get("structuredData") or []):
+            r["_posted_at"] = sd.get("startDate")
         out.extend(rows)
         hit_seen = any(f"ui:{r['id']}" in seen for r in rows)
         has_more = (data.get("meta") or {}).get("pagination", {}).get("hasMore")

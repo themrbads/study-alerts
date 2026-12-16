@@ -92,3 +92,14 @@ def format_study(study: Study, regions: list[str]) -> str:
         details.append(f'<a href="{e(study.url, quote=True)}">Full post on {e(study.source)}</a>')
     blocks.append("\n".join(details))
     return "\n\n".join(blocks)
+
+
+def send(token: str, chat_id: str, text: str) -> bool:
+    res = call(token, "sendMessage", {
+        "chat_id": chat_id, "text": text, "parse_mode": "HTML", "disable_web_page_preview": True,
+    })
+    if not res.get("ok"):
+        print(f"[telegram] send to …{str(chat_id)[-4:]} failed: {res.get('error_code')} {res.get('description')}")
+        return False
+    time.sleep(1)  # Telegram allows about one message a second per chat
+    return True
