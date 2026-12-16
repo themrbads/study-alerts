@@ -91,6 +91,22 @@ class Routing(unittest.TestCase):
         self.assertTrue(c.fits(s, "CA:ON"))
 
 
+class Links(unittest.TestCase):
+    def test_survey_link_from_body(self):
+        s = reddit("$165 Online Focus Group (US)",
+                   "Sign up here: [form](https://community.opinionsbysync.com/s/purchasing\\_decisions). "
+                   "More at https://syncresearchgroup.com/participate. Also see https://www.reddit.com/r/x")
+        self.assertEqual(s.links, ["https://community.opinionsbysync.com/s/purchasing_decisions",
+                                   "https://syncresearchgroup.com/participate"])
+
+    def test_message_puts_link_first(self):
+        from study_alerts.notify import format_study
+        s = reddit("U.S. adults wanted - $75", "Apply: https://redcap.link/abc")
+        text = format_study(s, ["US"])
+        self.assertTrue(text.startswith('<a href="https://redcap.link/abc">'))
+        self.assertIn("🇺🇸 US Location", text)
+
+
 class Filters(unittest.TestCase):
     def test_low_pay_ui_dropped(self):
         self.assertIsNone(ui("Looking for people who want to share feedback on a product!", pay=1.0))

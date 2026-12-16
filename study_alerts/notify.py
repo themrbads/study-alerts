@@ -63,28 +63,32 @@ def call(token: str, method: str, payload: dict) -> dict:
 
 
 def format_study(study: Study, regions: list[str]) -> str:
-    """regions: the subscriber's regions this study fits, e.g. ["US", "CA"]."""
+    """Channel-style: the survey link on top, then pay, then location, then the details.
+
+    regions: the subscriber's regions this study fits, e.g. ["US", "CA"].
+    """
     e = html.escape
-    head = " · ".join(x for x in (e(study.pay_text), e(study.kind), e(study.duration)) if x)
-    who = ", ".join(FLAGS.get(r.split(":")[0], r) for r in regions)
-    lines = [f"For: <b>{e(who)}</b>", f"💵 <b>{head}</b>", f"<b>{e(study.title)}</b>",
-             e(eligibility_line(study))]
+    link = lambda url: f'<a href="{e(url, quote=True)}">{e(url)}</a>'  # noqa: E731
+
+    if study.source == "User Interviews":
+        main, more = study.url, []
+    elif study.links:
+        main, more = study.links[0], study.links[1:]
+    else:
+        main, more = study.url, []   # no outside link: the Reddit post itself
+
+    where = " / ".join(FLAGS.get(r.split(":")[0], r) for r in regions)
+    pay = " · ".join(x for x in (e(study.pay_text), e(study.kind), e(study.duration)) if x)
+    blocks = [link(main), f"💵 <b>{pay}</b>", f"<b>{e(where)} Location</b>"]
+
+    details = [f"<b>{e(study.title)}</b>", e(eligibility_line(study))]
     if study.snippet:
-        lines.append(f"<i>{e(study.snippet)}</i>")
+        details.append(f"<i>{e(study.snippet)}</i>")
     if study.deadline:
-        lines.append(f"Apply by {e(study.deadline[:10])}")
-    lines.append(f'<a href="{e(study.url, quote=True)}">Open on {e(study.source)}</a>')
-    if study.extra_link:
-        lines.append(f'<a href="{e(study.extra_link, quote=True)}">Study link</a>')
-    return "\n".join(lines)
-
-
-def send(token: str, chat_id: str, text: str) -> bool:
-    res = call(token, "sendMessage", {
-        "chat_id": chat_id, "text": text, "parse_mode": "HTML", "disable_web_page_preview": True,
-    })
-    if not res.get("ok"):
-        print(f"[telegram] send to …{str(chat_id)[-4:]} failed: {res.get('error_code')} {res.get('description')}")
-        return False
-    time.sleep(0.2)
-    return True
+        details.append(f"Apply by {e(study.deadline[:10])}")
+    for url in more:
+        details.append(f"Also: {link(url)}")
+    if study.source != "User Interviews" and main != study.url:
+        details.append(f'<a href="{e(study.url, quote=True)}">Full post on {e(study.source)}</a>')
+    blocks.append("\n".join(details))
+    return "\n\n".join(blocks)

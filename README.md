@@ -30,6 +30,24 @@ Each subscriber has one or more regions: `US`, `UK`, `CA`, comma-separated (e.g.
 - An in-person User Interviews study is sent only to a subscriber whose region includes the matching state or province, e.g. `US:TX` or `CA:ON`.
 - In-person Reddit posts are labeled "In person, check the location".
 
+## Message format
+
+Each study arrives like this (same order as the survey channels):
+
+```
+https://redcap.link/abc123              <- direct survey link (or the User Interviews apply page)
+
+💵 $75 · 1-on-1 Interview · 30 minutes
+
+🇺🇸 US Location
+
+Study title
+Mentions US.
+First ~220 characters of the description…
+Also: <second survey link, if the post has one>
+Full post on r/paidstudies
+```
+
 ## Setup
 
 1. In Telegram, message @BotFather, send `/newbot`, and copy the token.

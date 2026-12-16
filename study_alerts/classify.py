@@ -67,7 +67,7 @@ class Study:
     countries: set[str] = field(default_factory=set)   # US / UK / CA / GLOBAL / OTHER
     deadline: str | None = None
     snippet: str = ""
-    extra_link: str | None = None
+    links: list[str] = field(default_factory=list)   # direct survey / apply links, best first
 
     @property
     def stated(self) -> bool:
@@ -90,6 +90,22 @@ def _is_english(text: str) -> bool:
     words = re.findall(r"[a-zA-Z']+", text.lower())
     hints = sum(w in ENGLISH_HINTS for w in words)
     return hints >= 2 or (hints >= 1 and len(words) < 15)
+
+
+RE_URL = re.compile(r"https?://[^\s)\]>\"'*<]+")
+
+
+def extract_links(*texts: str, limit: int = 3) -> list[str]:
+    """Non-Reddit links in the order they appear, deduped. Undoes Reddit's markdown escapes."""
+    out: list[str] = []
+    for text in texts:
+        for m in RE_URL.finditer(text or ""):
+            url = m.group(0).replace("\\", "").rstrip(".,;:!?")
+            host = re.sub(r"^https?://", "", url).split("/")[0].lower()
+            if any(h in host for h in ("reddit.com", "redd.it", "imgur.com")) or url in out:
+                continue
+            out.append(url)
+    return out[:limit]
 
 
 def _snippet(text: str, n: int = 220) -> str:
@@ -185,9 +201,7 @@ def from_reddit(raw: dict) -> Study | None:
     if not pay:
         return None
     sub = raw.get("subreddit") or ""
-    outbound = raw.get("url_overridden_by_dest") or (raw.get("url") if not raw.get("is_self") else None)
-    if outbound and "reddit.com" in outbound:
-        outbound = None
+    outbound = raw.get("url_overridden_by_dest") or (raw.get("url") if not raw.get("is_self") else "")
     in_person = bool(re.search(r"\bin[- ]person\b", text, re.I))
     return Study(
         key=f"rd:{raw['id']}",
@@ -198,7 +212,7 @@ def from_reddit(raw: dict) -> Study | None:
         kind="In person, check the location" if in_person else "",
         countries=detect_countries(text),
         snippet=_snippet(body),
-        extra_link=outbound,
+        links=extract_links(outbound or "", raw.get("selftext") or ""),
     )
 
 
